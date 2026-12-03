@@ -498,7 +498,7 @@ elif opcion == "🎯 Test per Temes":
             salida.append(texto_preg.strip())
         return "\n\n".join(salida)
 
-    def mostrar_test_5_opciones(texto_test, key_prefijo):
+    def mostrar_test_5_opciones(texto_test, key_prefijo, tema_por_defecto=""):
         bloques = re.split(r"(?im)^Pregunta\s+\d+\s*:", texto_test.strip())
         enunciados = re.findall(r"(?im)^(Pregunta\s+\d+\s*:.*)", texto_test.strip())
 
@@ -510,6 +510,12 @@ elif opcion == "🎯 Test per Temes":
         for idx, cabecera in enumerate(enunciados, start=1):
             cuerpo = bloques[idx] if idx < len(bloques) else ""
             texto_completo_preg = cabecera + cuerpo
+
+            tema_match = re.search(
+                r"(?im)^Tema\s*:\s*(.+)$",
+                texto_completo_preg,
+            )
+            tema_pregunta = tema_match.group(1).strip() if tema_match else tema_por_defecto
 
             resp_match = re.search(
                 r"(?im)^Resposta\s+correcta\s*:\s*([A-E])\b.*$",
@@ -524,26 +530,27 @@ elif opcion == "🎯 Test per Temes":
             explicacion = exp_match.group(1).strip() if exp_match else ""
 
             texto_limpio = re.sub(
-                r"(?im)^(?:Resposta\s+correcta|Explicaci[oó])\s*:.*$",
+                r"(?im)^(?:Tema|Resposta\s+correcta|Explicaci[oó])\s*:.*$",
                 "",
                 texto_completo_preg,
             ).strip()
             lineas = [l.strip() for l in texto_limpio.splitlines() if l.strip()]
 
-            enunciado_limpio = (
-                re.sub(r"(?i)^Pregunta\s+\d+\s*:\s*", "", lineas[0]).strip()
-                if lineas
-                else f"Pregunta {idx}"
-            )
+            primera_linea = re.sub(r"(?i)^Pregunta\s+\d+\s*:\s*", "", lineas[0]).strip() if lineas else ""
+            enunciado_limpio = primera_linea or f"Pregunta {idx}"
             opciones = []
             for l in lineas[1:]:
                 if re.match(r"^[A-E][\)\.]\s+", l):
                     opciones.append(l)
+                elif not opciones and l.lower() == enunciado_limpio.lower():
+                    # Evita que se repita el enunciado exacto si el modelo lo puso en dos líneas
+                    continue
                 elif opciones:
                     opciones[-1] += " " + l
 
             preguntas_parseadas.append({
                 "num": idx,
+                "tema": tema_pregunta,
                 "enunciado": enunciado_limpio,
                 "opciones": opciones,
                 "correcta": correcta,
@@ -554,7 +561,8 @@ elif opcion == "🎯 Test per Temes":
         respondidas = 0
 
         for p in preguntas_parseadas:
-            st.markdown(f"### {p['num']}. {p['enunciado']}")
+            etiqueta_tema = f"`[{p['tema']}]` " if p["tema"] else ""
+            st.markdown(f"### {p['num']}. {etiqueta_tema}{p['enunciado']}")
             if p["opciones"]:
                 eleccion = st.radio(
                     "Tria una opció:",
@@ -583,6 +591,8 @@ elif opcion == "🎯 Test per Temes":
 
             if p["correcta"] or p["explicacion"]:
                 with st.expander("Veure resposta correcta i explicació"):
+                    if p["tema"]:
+                        st.write(f"**Àmbit / Tema:** {p['tema']}")
                     if p["correcta"]:
                         st.write(f"**Resposta correcta:** {p['correcta']}")
                     if p["explicacion"]:
@@ -684,13 +694,15 @@ elif opcion == "🎯 Test per Temes":
                         prompt = (
                             f"Basat ESTRICTAMENT i ÚNICAMENT en el fragment del document '{tema_sel}' que tens a sota, "
                             f"genera exactament {n_q} preguntes tipus test en català, numerades a partir de la pregunta {contador_preg}. "
-                            f"REGLES OBLIGATÒRIES PER EVITAR ERRORS ENTRE LLEIS:\n"
-                            f"1) No barregis dades ni normes d'altres textos que no apareguin al fragment (per exemple, no confonguis la Constitució amb l'Estatut d'Autonomia si el fragment parla d'un dels dos).\n"
-                            f"2) La resposta correcta i l'explicació han de sortir directament del que afirma el fragment adjunt, sense inventar dades externes.\n"
-                            f"3) No escriguis cap introducció ni comentari inicial.\n"
+                            f"REGLES OBLIGATÒRIES PER EVITAR ERRORS ENTRE LLEIS I DUPLICATS:\n"
+                            f"1) Escriu cada pregunta UNA SOLA VEGADA (no repeteixis l'enunciat ni abans ni després de les opcions).\n"
+                            f"2) Especifica a cada pregunta de quina norma, bloc o apartat tracta exactament a la línia 'Tema:' (per exemple: Constitució Espanyola, Estatut d'Autonomia, Prevenció d'Incendis, etc., sense barrejar normes).\n"
+                            f"3) No barregis dades ni normes d'altres textos que no apareguin al fragment.\n"
+                            f"4) No escriguis cap introducció ni comentari inicial.\n"
                             f"{evitar_texto}"
                             f"Per a cada pregunta, segueix EXACTAMENT aquest format:\n"
-                            f"Pregunta X: [enunciat basat només en el fragment]\n"
+                            f"Pregunta X: [enunciat únic]\n"
+                            f"Tema: [norma o bloc concret del fragment]\n"
                             f"A) [opció A]\n"
                             f"B) [opció B]\n"
                             f"C) [opció C]\n"
@@ -728,7 +740,7 @@ elif opcion == "🎯 Test per Temes":
 
         key_test = f"test_{tema_sel}"
         if key_test in st.session_state:
-            mostrar_test_5_opciones(st.session_state[key_test], key_test)
+            mostrar_test_5_opciones(st.session_state[key_test], key_test, tema_por_defecto=tema_sel)
 # ------------------------------------------------------------------------------
 # 4. PREGUNTES DE REPÀS
 # ------------------------------------------------------------------------------
