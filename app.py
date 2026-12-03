@@ -403,6 +403,7 @@ elif opcion == "📝 Simulacre d'Examen":
 elif opcion == "🎯 Test per Temes":
     st.header("🎯 Test per Temes")
 
+    import random
     import re
     import time
 
@@ -449,20 +450,34 @@ elif opcion == "🎯 Test per Temes":
 
         raise ultimo_error
 
-    def dividir_en_trozos(texto, n_trozos=2, max_por_trozo=12000):
+    def dividir_en_trozos(texto, n_trozos=2, max_por_trozo=12000, variacion=True):
         texto = texto.strip()
         if not texto:
             return []
         longitud_total = len(texto)
+        if longitud_total <= max_por_trozo:
+            return [(1, texto)]
+
         tam_ventana = max(1, longitud_total // n_trozos)
         trozos = []
         for i in range(n_trozos):
-            inicio = i * tam_ventana
+            base_inicio = i * tam_ventana
             fin = longitud_total if i == n_trozos - 1 else (i + 1) * tam_ventana
-            fragmento = texto[inicio:fin][:max_por_trozo]
+            disponible = max(0, (fin - base_inicio) - max_por_trozo)
+            desplazamiento = random.randint(0, disponible) if (variacion and disponible > 0) else 0
+            inicio = base_inicio + desplazamiento
+            fragmento = texto[inicio : min(fin, inicio + max_por_trozo)]
             if fragmento.strip():
                 trozos.append((i + 1, fragmento))
         return trozos
+
+    def extraer_enunciados_para_evitar_repeticion(texto_test):
+        enunciados = []
+        for linea in texto_test.splitlines():
+            m = re.match(r"^(?:###\s*\d+\.\s*|Pregunta\s+\d+\s*:\s*)(.+)$", linea.strip(), re.IGNORECASE)
+            if m:
+                enunciados.append(m.group(1).strip()[:120])
+        return enunciados
 
     def mostrar_test_5_opciones(texto_test, key_prefijo):
         bloques = re.split(r"(?im)^Pregunta\s+\d+\s*:", texto_test.strip())
@@ -478,18 +493,29 @@ elif opcion == "🎯 Test per Temes":
             texto_completo_preg = cabecera + cuerpo
 
             resp_match = re.search(
-                r"(?im)^Resposta\s+correcta\s*:\s*([A-E])(.*)$",
+                r"(?im)^Resposta\s+correcta\s*:\s*([A-E])\b.*$",
                 texto_completo_preg,
             )
             correcta = resp_match.group(1).upper() if resp_match else None
-            explicacion = resp_match.group(2).strip(" -–:\n") if resp_match else ""
 
-            lineas_sin_resp = re.sub(
-                r"(?im)^Resposta\s+correcta\s*:.*$", "", texto_completo_preg
+            exp_match = re.search(
+                r"(?im)^Explicaci[oó]\s*:\s*(.+)$",
+                texto_completo_preg,
+            )
+            explicacion = exp_match.group(1).strip() if exp_match else ""
+
+            texto_limpio = re.sub(
+                r"(?im)^(?:Resposta\s+correcta|Explicaci[oó])\s*:.*$",
+                "",
+                texto_completo_preg,
             ).strip()
-            lineas = [l.strip() for l in lineas_sin_resp.splitlines() if l.strip()]
+            lineas = [l.strip() for l in texto_limpio.splitlines() if l.strip()]
 
-            enunciado_limpio = re.sub(r"(?i)^Pregunta\s+\d+\s*:\s*", "", lineas[0]).strip() if lineas else f"Pregunta {idx}"
+            enunciado_limpio = (
+                re.sub(r"(?i)^Pregunta\s+\d+\s*:\s*", "", lineas[0]).strip()
+                if lineas
+                else f"Pregunta {idx}"
+            )
             opciones = []
             for l in lineas[1:]:
                 if re.match(r"^[A-E][\)\.]\s+", l):
@@ -524,15 +550,22 @@ elif opcion == "🎯 Test per Temes":
                     if p["correcta"]:
                         if letra_elegida == p["correcta"]:
                             aciertos += 1
-                            st.success(f"Correcte ({p['correcta']}).")
+                            msg_ok = f"Correcte ({p['correcta']})."
+                            if p["explicacion"]:
+                                msg_ok += f" {p['explicacion']}"
+                            st.success(msg_ok)
                         else:
-                            st.error(f"Incorrecte. La resposta correcta és la **{p['correcta']}**.")
+                            msg_ko = f"Incorrecte. La resposta correcta és la **{p['correcta']}**."
+                            if p["explicacion"]:
+                                msg_ko += f" {p['explicacion']}"
+                            st.error(msg_ko)
             else:
                 st.markdown("\n".join(p["opciones"]))
 
-            if p["correcta"]:
-                with st.expander("Veure resposta correcta"):
-                    st.write(f"**Resposta correcta:** {p['correcta']}")
+            if p["correcta"] or p["explicacion"]:
+                with st.expander("Veure resposta correcta i explicació"):
+                    if p["correcta"]:
+                        st.write(f"**Resposta correcta:** {p['correcta']}")
                     if p["explicacion"]:
                         st.write(p["explicacion"])
             st.divider()
@@ -585,11 +618,23 @@ elif opcion == "🎯 Test per Temes":
         texto_entero = st.session_state.textos_pdfs_temario[tema_sel]
         st.caption(f"Longitud extreta del PDF: {len(texto_entero):,} caràcters")
 
-        num_preguntas = st.slider("Nombre total de preguntes:", 5, 20, 10)
-        num_partes = st.slider("Parts del PDF a cobrir (menys parts = menys peticions):", 1, 4, 2)
+        key_vistas = f"preguntas_vistas_{tema_sel}"
+        if key_vistas not in st.session_state:
+            st.session_state[key_vistas] = []
+
+        col_a, col_b = st.columns([3, 1])
+        with col_a:
+            num_preguntas = st.slider("Nombre total de preguntes:", 5, 20, 10)
+            num_partes = st.slider("Parts del PDF a cobrir (menys parts = menys peticions):", 1, 4, 2)
+        with col_b:
+            st.write("")
+            st.write("")
+            if st.button("🧹 Netejar historial"):
+                st.session_state[key_vistas] = []
+                st.toast("Historial de preguntes netejat per a aquest tema.")
 
         if st.button("🚀 Generar Test del Tema"):
-            trozos = dividir_en_trozos(texto_entero, n_trozos=num_partes, max_por_trozo=12000)
+            trozos = dividir_en_trozos(texto_entero, n_trozos=num_partes, max_por_trozo=12000, variacion=True)
             if not trozos:
                 st.error("El PDF seleccionat no té text extraïble.")
             else:
@@ -597,6 +642,14 @@ elif opcion == "🎯 Test per Temes":
                 preguntas_por_parte = max(1, num_preguntas // len(trozos))
                 resto = num_preguntas % len(trozos)
                 test_acumulado = []
+                evitar_lista = st.session_state[key_vistas][-25:]
+                evitar_texto = (
+                    "NO repeteixis ni reformulis preguntes sobre aquests enunciats ja fets:\n- "
+                    + "\n- ".join(evitar_lista)
+                    + "\n\n"
+                    if evitar_lista
+                    else ""
+                )
 
                 barra = st.progress(0, text="Preparant generació del test...")
                 try:
@@ -611,8 +664,11 @@ elif opcion == "🎯 Test per Temes":
                         )
                         prompt = (
                             f"A partir del següent fragment del tema, genera exactament {n_q} preguntes "
-                            f"tipus test en català, numerades a partir de la pregunta {contador_preg}. "
+                            f"tipus test variades (evita preguntes òbvies o repetitives; busca matisos, "
+                            f"excepcions, definicions concretes o procediments del text) en català, "
+                            f"numerades a partir de la pregunta {contador_preg}. "
                             f"No escriguis cap introducció ni comentari inicial. "
+                            f"{evitar_texto}"
                             f"Cada pregunta ha de tenir EXACTAMENT 5 opcions (A, B, C, D i E) i seguir aquest format:\n"
                             f"Pregunta X: [enunciat]\n"
                             f"A) [opció A]\n"
@@ -620,13 +676,17 @@ elif opcion == "🎯 Test per Temes":
                             f"C) [opció C]\n"
                             f"D) [opció D]\n"
                             f"E) [opció E]\n"
-                            f"Resposta correcta: [A, B, C, D o E]\n\n"
+                            f"Resposta correcta: [A, B, C, D o E]\n"
+                            f"Explicació: [explicació breu d'1 o 2 frases de per què és correcta i per què les altres no]\n\n"
                             f"Fragment:\n{fragmento}"
                         )
                         resp = generar_con_reintento(prompt)
                         if resp is not None:
                             texto_resp = resp.text if hasattr(resp, "text") else str(resp)
                             test_acumulado.append(texto_resp.strip())
+                            st.session_state[key_vistas].extend(
+                                extraer_enunciados_para_evitar_repeticion(texto_resp)
+                            )
                             contador_preg += n_q
 
                     barra.progress(100, text="Test completat!")
