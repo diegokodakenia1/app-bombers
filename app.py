@@ -405,7 +405,7 @@ elif opcion == "🎯 Test per Temes":
 
     import time
 
-    def generar_con_reintento(prompt, reintentos=3, pausa=1.5):
+    def generar_con_reintento(prompt, reintentos=2, pausa=1.0):
         ultimo_error = None
         for intento in range(reintentos):
             try:
@@ -423,8 +423,24 @@ elif opcion == "🎯 Test per Temes":
             except Exception as e:
                 ultimo_error = e
                 if intento < reintentos - 1:
+                    st.toast(f"Reintentant connexió amb la IA ({intento + 1}/{reintentos})...")
                     time.sleep(pausa * (intento + 1))
         raise ultimo_error
+
+    def dividir_en_trozos(texto, n_trozos=3, max_por_trozo=12000):
+        texto = texto.strip()
+        if not texto:
+            return []
+        longitud_total = len(texto)
+        tam_ventana = max(1, longitud_total // n_trozos)
+        trozos = []
+        for i in range(n_trozos):
+            inicio = i * tam_ventana
+            fin = longitud_total if i == n_trozos - 1 else (i + 1) * tam_ventana
+            fragmento = texto[inicio:fin][:max_por_trozo]
+            if fragmento.strip():
+                trozos.append((i + 1, fragmento))
+        return trozos
 
     if "textos_pdfs_temario" not in st.session_state:
         st.session_state.textos_pdfs_temario = {}
@@ -468,22 +484,50 @@ elif opcion == "🎯 Test per Temes":
         st.warning("Puja PDFs a la Biblioteca o prem el botó de dalt per sincronitzar amb el núvol.")
     else:
         tema_sel = st.selectbox("Selecciona un document/tema:", docs)
-        num_preguntas = st.slider("Nombre de preguntes:", 5, 20, 10)
+        texto_entero = st.session_state.textos_pdfs_temario[tema_sel]
+        st.caption(f"Longitud extreta del PDF: {len(texto_entero):,} caràcters")
+
+        num_preguntas = st.slider("Nombre total de preguntes:", 5, 20, 10)
+        num_partes = st.slider("Parts del PDF a cobrir (reparteix el test):", 1, 5, 3)
 
         if st.button("🚀 Generar Test del Tema"):
-            texto_base = st.session_state.textos_pdfs_temario[tema_sel]
-            prompt = (
-                f"A partir del següent text, genera un test tipus test de {num_preguntas} preguntes "
-                f"amb 4 opcions (A, B, C, D) i marca la resposta correcta. RESPON EN CATALÀ.\n\nText:\n{texto_base}"
-            )
-            try:
-                with st.spinner("Generant el test amb la IA..."):
-                    resp = generar_con_reintento(prompt)
-                if resp is not None:
-                    texto_resp = resp.text if hasattr(resp, "text") else str(resp)
-                    st.session_state[f"test_{tema_sel}"] = texto_resp
-            except Exception as e:
-                st.error(f"Error en generar el test: {e}")
+            trozos = dividir_en_trozos(texto_entero, n_trozos=num_partes, max_por_trozo=12000)
+            if not trozos:
+                st.error("El PDF seleccionat no té text extraïble.")
+            else:
+                try:
+                    t_inicio = time.time()
+                    preguntas_por_parte = max(1, num_preguntas // len(trozos))
+                    resto = num_preguntas % len(trozos)
+                    test_acumulado = []
+
+                    barra = st.progress(0, text="Preparant generació del test...")
+                    for idx, (num_parte, fragmento) in enumerate(trozos):
+                        n_q = preguntas_por_parte + (1 if idx < resto else 0)
+                        if n_q <= 0:
+                            continue
+                        barra.progress(
+                            int(((idx) / len(trozos)) * 100),
+                            text=f"Generant preguntes de la part {num_parte}/{len(trozos)}...",
+                        )
+                        prompt = (
+                            f"A partir del següent fragment (part {num_parte} de {len(trozos)}) del tema, "
+                            f"genera un test tipus test de {n_q} preguntes amb 4 opcions (A, B, C, D) "
+                            f"i marca la resposta correcta. Sigues concís i RESPON EN CATALÀ.\n\nFragment:\n{fragmento}"
+                        )
+                        resp = generar_con_reintento(prompt)
+                        if resp is not None:
+                            texto_resp = resp.text if hasattr(resp, "text") else str(resp)
+                            test_acumulado.append(texto_resp.strip())
+
+                    barra.progress(100, text="Test completat!")
+                    t_total = round(time.time() - t_inicio, 1)
+
+                    if test_acumulado:
+                        st.session_state[f"test_{tema_sel}"] = "\n\n".join(test_acumulado)
+                        st.success(f"Test generat cobrint {len(trozos)} parts en {t_total} s.")
+                except Exception as e:
+                    st.error(f"Error en generar el test: {e}")
 
         key_test = f"test_{tema_sel}"
         if key_test in st.session_state:
