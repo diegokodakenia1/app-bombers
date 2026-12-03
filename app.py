@@ -532,9 +532,16 @@ elif opcion == "🎯 Test per Temes":
                             text=f"Generant preguntes de la part {num_parte}/{len(trozos)}...",
                         )
                         prompt = (
-                            f"A partir del següent fragment (part {num_parte} de {len(trozos)}) del tema, "
-                            f"genera un test tipus test de {n_q} preguntes amb 4 opcions (A, B, C, D) "
-                            f"i marca la resposta correcta. Sigues concís i RESPON EN CATALÀ.\n\nFragment:\n{fragmento}"
+                            f"A partir del següent fragment del tema, genera exactament {n_q} preguntes "
+                            f"tipus test en català. No escriguis cap introducció ni comentari inicial. "
+                            f"Per a cada pregunta, segueix estrictament aquest format:\n"
+                            f"Pregunta X: [enunciat]\n"
+                            f"A) [opció A]\n"
+                            f"B) [opció B]\n"
+                            f"C) [opció C]\n"
+                            f"D) [opció D]\n"
+                            f"Resposta correcta: [A, B, C o D]\n\n"
+                            f"Fragment:\n{fragmento}"
                         )
                         resp = generar_con_reintento(prompt)
                         if resp is not None:
@@ -557,6 +564,8 @@ elif opcion == "🎯 Test per Temes":
         key_test = f"test_{tema_sel}"
         if key_test in st.session_state:
             renderizar_test_interactivo(st.session_state[key_test], key_test, nombre_tema=tema_sel)
+            with st.expander("🔍 Veure text generat per la IA"):
+                st.text(st.session_state[key_test])
 # ------------------------------------------------------------------------------
 # 4. PREGUNTES DE REPÀS
 # ------------------------------------------------------------------------------
