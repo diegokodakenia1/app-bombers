@@ -408,7 +408,7 @@ elif opcion == "🎯 Test per Temes":
     def generar_con_reintento(prompt, reintentos=3, pausa_base=2.0):
         modelos_candidatos = []
         modelo_principal = globals().get("MODELO_IA") or "gemini-2.5-flash"
-        for m in [modelo_principal, "gemini-2.5-flash-lite", "gemini-2.0-flash"]:
+        for m in [modelo_principal, "gemini-3.8-flash", "gemini-2.5-flash-lite"]:
             if m and m not in modelos_candidatos:
                 modelos_candidatos.append(m)
 
@@ -429,7 +429,14 @@ elif opcion == "🎯 Test per Temes":
                 except Exception as e:
                     ultimo_error = e
                     msg = str(e)
-                    es_saturacion = "503" in msg or "UNAVAILABLE" in msg or "429" in msg or "RESOURCE_EXHAUSTED" in msg
+                    if "404" in msg or "NOT_FOUND" in msg:
+                        break
+                    es_saturacion = (
+                        "503" in msg
+                        or "UNAVAILABLE" in msg
+                        or "429" in msg
+                        or "RESOURCE_EXHAUSTED" in msg
+                    )
                     if es_saturacion and intento < reintentos - 1:
                         espera = pausa_base * (2 ** intento)
                         st.toast(f"Servidor saturat ({mod_nombre}). Reintentant en {espera:.0f}s...")
@@ -550,7 +557,6 @@ elif opcion == "🎯 Test per Temes":
         key_test = f"test_{tema_sel}"
         if key_test in st.session_state:
             renderizar_test_interactivo(st.session_state[key_test], key_test, nombre_tema=tema_sel)
-
 # ------------------------------------------------------------------------------
 # 4. PREGUNTES DE REPÀS
 # ------------------------------------------------------------------------------
