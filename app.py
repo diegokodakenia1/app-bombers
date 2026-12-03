@@ -403,6 +403,7 @@ elif opcion == "📝 Simulacre d'Examen":
 elif opcion == "🎯 Test per Temes":
     st.header("🎯 Test per Temes")
 
+    import re
     import time
 
     def generar_con_reintento(prompt, reintentos=3, pausa_base=2.0):
@@ -462,6 +463,82 @@ elif opcion == "🎯 Test per Temes":
             if fragmento.strip():
                 trozos.append((i + 1, fragmento))
         return trozos
+
+    def mostrar_test_5_opciones(texto_test, key_prefijo):
+        bloques = re.split(r"(?im)^Pregunta\s+\d+\s*:", texto_test.strip())
+        enunciados = re.findall(r"(?im)^(Pregunta\s+\d+\s*:.*)", texto_test.strip())
+
+        if not enunciados or len(bloques) <= 1:
+            st.markdown(texto_test)
+            return
+
+        preguntas_parseadas = []
+        for idx, cabecera in enumerate(enunciados, start=1):
+            cuerpo = bloques[idx] if idx < len(bloques) else ""
+            texto_completo_preg = cabecera + cuerpo
+
+            resp_match = re.search(
+                r"(?im)^Resposta\s+correcta\s*:\s*([A-E])(.*)$",
+                texto_completo_preg,
+            )
+            correcta = resp_match.group(1).upper() if resp_match else None
+            explicacion = resp_match.group(2).strip(" -–:\n") if resp_match else ""
+
+            lineas_sin_resp = re.sub(
+                r"(?im)^Resposta\s+correcta\s*:.*$", "", texto_completo_preg
+            ).strip()
+            lineas = [l.strip() for l in lineas_sin_resp.splitlines() if l.strip()]
+
+            enunciado_limpio = re.sub(r"(?i)^Pregunta\s+\d+\s*:\s*", "", lineas[0]).strip() if lineas else f"Pregunta {idx}"
+            opciones = []
+            for l in lineas[1:]:
+                if re.match(r"^[A-E][\)\.]\s+", l):
+                    opciones.append(l)
+                elif opciones:
+                    opciones[-1] += " " + l
+
+            preguntas_parseadas.append({
+                "num": idx,
+                "enunciado": enunciado_limpio,
+                "opciones": opciones,
+                "correcta": correcta,
+                "explicacion": explicacion,
+            })
+
+        aciertos = 0
+        respondidas = 0
+
+        for p in preguntas_parseadas:
+            st.markdown(f"### {p['num']}. {p['enunciado']}")
+            if p["opciones"]:
+                eleccion = st.radio(
+                    "Tria una opció:",
+                    p["opciones"],
+                    index=None,
+                    key=f"{key_prefijo}_q_{p['num']}",
+                    label_visibility="collapsed",
+                )
+                if eleccion is not None:
+                    respondidas += 1
+                    letra_elegida = eleccion[0].upper()
+                    if p["correcta"]:
+                        if letra_elegida == p["correcta"]:
+                            aciertos += 1
+                            st.success(f"Correcte ({p['correcta']}).")
+                        else:
+                            st.error(f"Incorrecte. La resposta correcta és la **{p['correcta']}**.")
+            else:
+                st.markdown("\n".join(p["opciones"]))
+
+            if p["correcta"]:
+                with st.expander("Veure resposta correcta"):
+                    st.write(f"**Resposta correcta:** {p['correcta']}")
+                    if p["explicacion"]:
+                        st.write(p["explicacion"])
+            st.divider()
+
+        if preguntas_parseadas:
+            st.info(f"Progrés: **{respondidas}/{len(preguntas_parseadas)}** respostes | Encerts: **{aciertos}**")
 
     if "textos_pdfs_temario" not in st.session_state:
         st.session_state.textos_pdfs_temario = {}
@@ -523,6 +600,7 @@ elif opcion == "🎯 Test per Temes":
 
                 barra = st.progress(0, text="Preparant generació del test...")
                 try:
+                    contador_preg = 1
                     for idx, (num_parte, fragmento) in enumerate(trozos):
                         n_q = preguntas_por_parte + (1 if idx < resto else 0)
                         if n_q <= 0:
@@ -533,20 +611,23 @@ elif opcion == "🎯 Test per Temes":
                         )
                         prompt = (
                             f"A partir del següent fragment del tema, genera exactament {n_q} preguntes "
-                            f"tipus test en català. No escriguis cap introducció ni comentari inicial. "
-                            f"Per a cada pregunta, segueix estrictament aquest format:\n"
+                            f"tipus test en català, numerades a partir de la pregunta {contador_preg}. "
+                            f"No escriguis cap introducció ni comentari inicial. "
+                            f"Cada pregunta ha de tenir EXACTAMENT 5 opcions (A, B, C, D i E) i seguir aquest format:\n"
                             f"Pregunta X: [enunciat]\n"
                             f"A) [opció A]\n"
                             f"B) [opció B]\n"
                             f"C) [opció C]\n"
                             f"D) [opció D]\n"
-                            f"Resposta correcta: [A, B, C o D]\n\n"
+                            f"E) [opció E]\n"
+                            f"Resposta correcta: [A, B, C, D o E]\n\n"
                             f"Fragment:\n{fragmento}"
                         )
                         resp = generar_con_reintento(prompt)
                         if resp is not None:
                             texto_resp = resp.text if hasattr(resp, "text") else str(resp)
                             test_acumulado.append(texto_resp.strip())
+                            contador_preg += n_q
 
                     barra.progress(100, text="Test completat!")
                     t_total = round(time.time() - t_inicio, 1)
@@ -563,9 +644,7 @@ elif opcion == "🎯 Test per Temes":
 
         key_test = f"test_{tema_sel}"
         if key_test in st.session_state:
-            renderizar_test_interactivo(st.session_state[key_test], key_test, nombre_tema=tema_sel)
-            with st.expander("🔍 Veure text generat per la IA"):
-                st.text(st.session_state[key_test])
+            mostrar_test_5_opciones(st.session_state[key_test], key_test)
 # ------------------------------------------------------------------------------
 # 4. PREGUNTES DE REPÀS
 # ------------------------------------------------------------------------------
