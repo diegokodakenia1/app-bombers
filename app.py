@@ -544,7 +544,19 @@ elif opcion == "🎯 Test per Temes":
                     barra.progress(100, text="Test completat!")
                     t_total = round(time.time() - t_inicio, 1)
 
-                    if test_
+                    if test_acumulado:
+                        st.session_state[f"test_{tema_sel}"] = "\n\n".join(test_acumulado)
+                        st.success(f"Test generat cobrint {len(trozos)} parts en {t_total} s.")
+                except Exception as e:
+                    if test_acumulado:
+                        st.session_state[f"test_{tema_sel}"] = "\n\n".join(test_acumulado)
+                        st.warning(f"S'ha generat un test parcial abans d'un error temporal del servidor: {e}")
+                    else:
+                        st.error(f"Error en generar el test: {e}")
+
+        key_test = f"test_{tema_sel}"
+        if key_test in st.session_state:
+            renderizar_test_interactivo(st.session_state[key_test], key_test, nombre_tema=tema_sel)
 # ------------------------------------------------------------------------------
 # 4. PREGUNTES DE REPÀS
 # ------------------------------------------------------------------------------
