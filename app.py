@@ -402,7 +402,30 @@ elif opcion == "📝 Simulacre d'Examen":
 # ------------------------------------------------------------------------------
 elif opcion == "🎯 Test per Temes":
     st.header("🎯 Test per Temes")
-    
+
+    import time
+
+    def generar_con_reintento(prompt, reintentos=3, pausa=1.5):
+        ultimo_error = None
+        for intento in range(reintentos):
+            try:
+                if "client" in globals() and hasattr(client, "models"):
+                    modelo_actual = globals().get("MODELO_IA", "gemini-2.5-flash")
+                    return client.models.generate_content(
+                        model=modelo_actual,
+                        contents=prompt,
+                    )
+                if "model" in globals() and hasattr(model, "generate_content"):
+                    return model.generate_content(prompt)
+                if "modelo" in globals() and hasattr(modelo, "generate_content"):
+                    return modelo.generate_content(prompt)
+                raise RuntimeError("No s'ha trobat el client o model de Gemini configurat a l'app.")
+            except Exception as e:
+                ultimo_error = e
+                if intento < reintentos - 1:
+                    time.sleep(pausa * (intento + 1))
+        raise ultimo_error
+
     if "textos_pdfs_temario" not in st.session_state:
         st.session_state.textos_pdfs_temario = {}
 
@@ -410,11 +433,15 @@ elif opcion == "🎯 Test per Temes":
     if st.button("🔄 Sincronitzar PDFs des de Supabase"):
         try:
             archivos_nube = supabase.storage.from_("temarios").list("temarios")
-            
+
             contador = 0
             for archivo in archivos_nube:
-                nombre_archivo = archivo.get("name") if isinstance(archivo, dict) else getattr(archivo, "name", None)
-                
+                nombre_archivo = (
+                    archivo.get("name")
+                    if isinstance(archivo, dict)
+                    else getattr(archivo, "name", None)
+                )
+
                 if nombre_archivo and nombre_archivo.endswith(".pdf"):
                     ruta_archivo = f"temarios/{nombre_archivo}"
                     pdf_bytes = supabase.storage.from_("temarios").download(ruta_archivo)
@@ -426,7 +453,7 @@ elif opcion == "🎯 Test per Temes":
                             texto_completo += texto_extraido + "\n"
                     st.session_state.textos_pdfs_temario[nombre_archivo] = texto_completo
                     contador += 1
-            
+
             if contador > 0:
                 st.success(f"¡S'han carregat {contador} PDFs correctament des de la carpeta 'temarios'!")
                 st.rerun()
@@ -442,17 +469,22 @@ elif opcion == "🎯 Test per Temes":
     else:
         tema_sel = st.selectbox("Selecciona un document/tema:", docs)
         num_preguntas = st.slider("Nombre de preguntes:", 5, 20, 10)
-        
+
         if st.button("🚀 Generar Test del Tema"):
             texto_base = st.session_state.textos_pdfs_temario[tema_sel]
             prompt = (
                 f"A partir del següent text, genera un test tipus test de {num_preguntas} preguntes "
                 f"amb 4 opcions (A, B, C, D) i marca la resposta correcta. RESPON EN CATALÀ.\n\nText:\n{texto_base}"
             )
-            resp = generar_con_reintento(prompt)
-            if resp:
-                st.session_state[f"test_{tema_sel}"] = resp.text
-        
+            try:
+                with st.spinner("Generant el test amb la IA..."):
+                    resp = generar_con_reintento(prompt)
+                if resp is not None:
+                    texto_resp = resp.text if hasattr(resp, "text") else str(resp)
+                    st.session_state[f"test_{tema_sel}"] = texto_resp
+            except Exception as e:
+                st.error(f"Error en generar el test: {e}")
+
         key_test = f"test_{tema_sel}"
         if key_test in st.session_state:
             renderizar_test_interactivo(st.session_state[key_test], key_test, nombre_tema=tema_sel)
