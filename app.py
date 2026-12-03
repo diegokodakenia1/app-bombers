@@ -405,29 +405,43 @@ elif opcion == "🎯 Test per Temes":
 
     import time
 
-    def generar_con_reintento(prompt, reintentos=2, pausa=1.0):
+    def generar_con_reintento(prompt, reintentos=3, pausa_base=2.0):
+        modelos_candidatos = []
+        modelo_principal = globals().get("MODELO_IA") or "gemini-2.5-flash"
+        for m in [modelo_principal, "gemini-2.5-flash-lite", "gemini-2.0-flash"]:
+            if m and m not in modelos_candidatos:
+                modelos_candidatos.append(m)
+
         ultimo_error = None
-        for intento in range(reintentos):
-            try:
-                if "client" in globals() and hasattr(client, "models"):
-                    modelo_actual = globals().get("MODELO_IA", "gemini-2.5-flash")
-                    return client.models.generate_content(
-                        model=modelo_actual,
-                        contents=prompt,
-                    )
-                if "model" in globals() and hasattr(model, "generate_content"):
-                    return model.generate_content(prompt)
-                if "modelo" in globals() and hasattr(modelo, "generate_content"):
-                    return modelo.generate_content(prompt)
-                raise RuntimeError("No s'ha trobat el client o model de Gemini configurat a l'app.")
-            except Exception as e:
-                ultimo_error = e
-                if intento < reintentos - 1:
-                    st.toast(f"Reintentant connexió amb la IA ({intento + 1}/{reintentos})...")
-                    time.sleep(pausa * (intento + 1))
+        for idx_mod, mod_nombre in enumerate(modelos_candidatos):
+            for intento in range(reintentos):
+                try:
+                    if "client" in globals() and hasattr(client, "models"):
+                        return client.models.generate_content(
+                            model=mod_nombre,
+                            contents=prompt,
+                        )
+                    if "model" in globals() and hasattr(model, "generate_content"):
+                        return model.generate_content(prompt)
+                    if "modelo" in globals() and hasattr(modelo, "generate_content"):
+                        return modelo.generate_content(prompt)
+                    raise RuntimeError("No s'ha trobat el client o model de Gemini configurat a l'app.")
+                except Exception as e:
+                    ultimo_error = e
+                    msg = str(e)
+                    es_saturacion = "503" in msg or "UNAVAILABLE" in msg or "429" in msg or "RESOURCE_EXHAUSTED" in msg
+                    if es_saturacion and intento < reintentos - 1:
+                        espera = pausa_base * (2 ** intento)
+                        st.toast(f"Servidor saturat ({mod_nombre}). Reintentant en {espera:.0f}s...")
+                        time.sleep(espera)
+                    else:
+                        break
+            if idx_mod < len(modelos_candidatos) - 1:
+                st.toast(f"Canviant temporalment a {modelos_candidatos[idx_mod + 1]}...")
+
         raise ultimo_error
 
-    def dividir_en_trozos(texto, n_trozos=3, max_por_trozo=12000):
+    def dividir_en_trozos(texto, n_trozos=2, max_por_trozo=12000):
         texto = texto.strip()
         if not texto:
             return []
@@ -488,26 +502,26 @@ elif opcion == "🎯 Test per Temes":
         st.caption(f"Longitud extreta del PDF: {len(texto_entero):,} caràcters")
 
         num_preguntas = st.slider("Nombre total de preguntes:", 5, 20, 10)
-        num_partes = st.slider("Parts del PDF a cobrir (reparteix el test):", 1, 5, 3)
+        num_partes = st.slider("Parts del PDF a cobrir (menys parts = menys peticions):", 1, 4, 2)
 
         if st.button("🚀 Generar Test del Tema"):
             trozos = dividir_en_trozos(texto_entero, n_trozos=num_partes, max_por_trozo=12000)
             if not trozos:
                 st.error("El PDF seleccionat no té text extraïble.")
             else:
-                try:
-                    t_inicio = time.time()
-                    preguntas_por_parte = max(1, num_preguntas // len(trozos))
-                    resto = num_preguntas % len(trozos)
-                    test_acumulado = []
+                t_inicio = time.time()
+                preguntas_por_parte = max(1, num_preguntas // len(trozos))
+                resto = num_preguntas % len(trozos)
+                test_acumulado = []
 
-                    barra = st.progress(0, text="Preparant generació del test...")
+                barra = st.progress(0, text="Preparant generació del test...")
+                try:
                     for idx, (num_parte, fragmento) in enumerate(trozos):
                         n_q = preguntas_por_parte + (1 if idx < resto else 0)
                         if n_q <= 0:
                             continue
                         barra.progress(
-                            int(((idx) / len(trozos)) * 100),
+                            int((idx / len(trozos)) * 100),
                             text=f"Generant preguntes de la part {num_parte}/{len(trozos)}...",
                         )
                         prompt = (
@@ -527,7 +541,11 @@ elif opcion == "🎯 Test per Temes":
                         st.session_state[f"test_{tema_sel}"] = "\n\n".join(test_acumulado)
                         st.success(f"Test generat cobrint {len(trozos)} parts en {t_total} s.")
                 except Exception as e:
-                    st.error(f"Error en generar el test: {e}")
+                    if test_acumulado:
+                        st.session_state[f"test_{tema_sel}"] = "\n\n".join(test_acumulado)
+                        st.warning(f"S'ha generat un test parcial abans d'un error temporal del servidor: {e}")
+                    else:
+                        st.error(f"Error en generar el test: {e}")
 
         key_test = f"test_{tema_sel}"
         if key_test in st.session_state:
