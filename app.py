@@ -471,12 +471,29 @@ elif opcion == "🎯 Test per Temes":
                 trozos.append((i + 1, fragmento))
         return trozos
 
+    def deduplicar_oraciones(texto):
+        texto = re.sub(r"\s+", " ", texto).strip()
+        if not texto:
+            return ""
+        partes = re.split(r"(?<=[?.!])\s+", texto)
+        resultado = []
+        vistas = set()
+        for parte in partes:
+            limpia = parte.strip()
+            if not limpia:
+                continue
+            clave = re.sub(r"\W+", "", limpia.lower())
+            if clave and clave not in vistas:
+                vistas.add(clave)
+                resultado.append(limpia)
+        return " ".join(resultado) if resultado else texto
+
     def extraer_enunciados_para_evitar_repeticion(texto_test):
         enunciados = []
         for linea in texto_test.splitlines():
             m = re.match(r"^(?:###\s*\d+\.\s*|Pregunta\s+\d+\s*:\s*)(.+)$", linea.strip(), re.IGNORECASE)
             if m:
-                enunciados.append(m.group(1).strip()[:120])
+                enunciados.append(deduplicar_oraciones(m.group(1))[:120])
         return enunciados
 
     def normalizar_numeracion_test(texto_test):
@@ -515,7 +532,7 @@ elif opcion == "🎯 Test per Temes":
                 r"(?im)^Tema\s*:\s*(.+)$",
                 texto_completo_preg,
             )
-            tema_pregunta = tema_match.group(1).strip() if tema_match else tema_por_defecto
+            tema_pregunta = deduplicar_oraciones(tema_match.group(1)) if tema_match else tema_por_defecto
 
             resp_match = re.search(
                 r"(?im)^Resposta\s+correcta\s*:\s*([A-E])\b.*$",
@@ -527,7 +544,7 @@ elif opcion == "🎯 Test per Temes":
                 r"(?im)^Explicaci[oó]\s*:\s*(.+)$",
                 texto_completo_preg,
             )
-            explicacion = exp_match.group(1).strip() if exp_match else ""
+            explicacion = deduplicar_oraciones(exp_match.group(1)) if exp_match else ""
 
             texto_limpio = re.sub(
                 r"(?im)^(?:Tema|Resposta\s+correcta|Explicaci[oó])\s*:.*$",
@@ -536,17 +553,20 @@ elif opcion == "🎯 Test per Temes":
             ).strip()
             lineas = [l.strip() for l in texto_limpio.splitlines() if l.strip()]
 
-            primera_linea = re.sub(r"(?i)^Pregunta\s+\d+\s*:\s*", "", lineas[0]).strip() if lineas else ""
-            enunciado_limpio = primera_linea or f"Pregunta {idx}"
+            primera_linea = (
+                re.sub(r"(?i)^Pregunta\s+\d+\s*:\s*", "", lineas[0]).strip()
+                if lineas
+                else ""
+            )
+            enunciado_limpio = deduplicar_oraciones(primera_linea) or f"Pregunta {idx}"
             opciones = []
             for l in lineas[1:]:
                 if re.match(r"^[A-E][\)\.]\s+", l):
-                    opciones.append(l)
-                elif not opciones and l.lower() == enunciado_limpio.lower():
-                    # Evita que se repita el enunciado exacto si el modelo lo puso en dos líneas
+                    opciones.append(deduplicar_oraciones(l))
+                elif not opciones and deduplicar_oraciones(l).lower() == enunciado_limpio.lower():
                     continue
                 elif opciones:
-                    opciones[-1] += " " + l
+                    opciones[-1] = deduplicar_oraciones(opciones[-1] + " " + l)
 
             preguntas_parseadas.append({
                 "num": idx,
@@ -694,14 +714,14 @@ elif opcion == "🎯 Test per Temes":
                         prompt = (
                             f"Basat ESTRICTAMENT i ÚNICAMENT en el fragment del document '{tema_sel}' que tens a sota, "
                             f"genera exactament {n_q} preguntes tipus test en català, numerades a partir de la pregunta {contador_preg}. "
-                            f"REGLES OBLIGATÒRIES PER EVITAR ERRORS ENTRE LLEIS I DUPLICATS:\n"
-                            f"1) Escriu cada pregunta UNA SOLA VEGADA (no repeteixis l'enunciat ni abans ni després de les opcions).\n"
+                            f"REGLES OBLIGATÒRIES:\n"
+                            f"1) Escriu cada pregunta i cada frase UNA SOLA VEGADA (mai repeteixis la mateixa frase seguida ni dupliquis l'enunciat).\n"
                             f"2) Especifica a cada pregunta de quina norma, bloc o apartat tracta exactament a la línia 'Tema:' (per exemple: Constitució Espanyola, Estatut d'Autonomia, Prevenció d'Incendis, etc., sense barrejar normes).\n"
                             f"3) No barregis dades ni normes d'altres textos que no apareguin al fragment.\n"
                             f"4) No escriguis cap introducció ni comentari inicial.\n"
                             f"{evitar_texto}"
                             f"Per a cada pregunta, segueix EXACTAMENT aquest format:\n"
-                            f"Pregunta X: [enunciat únic]\n"
+                            f"Pregunta X: [enunciat net, sense frases repetides]\n"
                             f"Tema: [norma o bloc concret del fragment]\n"
                             f"A) [opció A]\n"
                             f"B) [opció B]\n"
