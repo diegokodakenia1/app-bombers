@@ -479,6 +479,25 @@ elif opcion == "🎯 Test per Temes":
                 enunciados.append(m.group(1).strip()[:120])
         return enunciados
 
+    def normalizar_numeracion_test(texto_test):
+        bloques = re.split(r"(?im)^Pregunta\s+\d+\s*:", texto_test.strip())
+        enunciados = re.findall(r"(?im)^(Pregunta\s+\d+\s*:.*)", texto_test.strip())
+        if not enunciados or len(bloques) <= 1:
+            return texto_test.strip()
+
+        salida = []
+        for idx, cabecera in enumerate(enunciados, start=1):
+            cuerpo = bloques[idx] if idx < len(bloques) else ""
+            texto_preg = cabecera + cuerpo
+            texto_preg = re.sub(
+                r"(?im)^Pregunta\s+\d+\s*:",
+                f"Pregunta {idx}:",
+                texto_preg,
+                count=1,
+            )
+            salida.append(texto_preg.strip())
+        return "\n\n".join(salida)
+
     def mostrar_test_5_opciones(texto_test, key_prefijo):
         bloques = re.split(r"(?im)^Pregunta\s+\d+\s*:", texto_test.strip())
         enunciados = re.findall(r"(?im)^(Pregunta\s+\d+\s*:.*)", texto_test.strip())
@@ -663,21 +682,22 @@ elif opcion == "🎯 Test per Temes":
                             text=f"Generant preguntes de la part {num_parte}/{len(trozos)}...",
                         )
                         prompt = (
-                            f"A partir del següent fragment del tema, genera exactament {n_q} preguntes "
-                            f"tipus test variades (evita preguntes òbvies o repetitives; busca matisos, "
-                            f"excepcions, definicions concretes o procediments del text) en català, "
-                            f"numerades a partir de la pregunta {contador_preg}. "
-                            f"No escriguis cap introducció ni comentari inicial. "
+                            f"Basat ESTRICTAMENT i ÚNICAMENT en el fragment del document '{tema_sel}' que tens a sota, "
+                            f"genera exactament {n_q} preguntes tipus test en català, numerades a partir de la pregunta {contador_preg}. "
+                            f"REGLES OBLIGATÒRIES PER EVITAR ERRORS ENTRE LLEIS:\n"
+                            f"1) No barregis dades ni normes d'altres textos que no apareguin al fragment (per exemple, no confonguis la Constitució amb l'Estatut d'Autonomia si el fragment parla d'un dels dos).\n"
+                            f"2) La resposta correcta i l'explicació han de sortir directament del que afirma el fragment adjunt, sense inventar dades externes.\n"
+                            f"3) No escriguis cap introducció ni comentari inicial.\n"
                             f"{evitar_texto}"
-                            f"Cada pregunta ha de tenir EXACTAMENT 5 opcions (A, B, C, D i E) i seguir aquest format:\n"
-                            f"Pregunta X: [enunciat]\n"
+                            f"Per a cada pregunta, segueix EXACTAMENT aquest format:\n"
+                            f"Pregunta X: [enunciat basat només en el fragment]\n"
                             f"A) [opció A]\n"
                             f"B) [opció B]\n"
                             f"C) [opció C]\n"
                             f"D) [opció D]\n"
                             f"E) [opció E]\n"
-                            f"Resposta correcta: [A, B, C, D o E]\n"
-                            f"Explicació: [explicació breu d'1 o 2 frases de per què és correcta i per què les altres no]\n\n"
+                            f"Resposta correcta: [només la lletra A, B, C, D o E]\n"
+                            f"Explicació: [justificació breu basada literalment en el fragment]\n\n"
                             f"Fragment:\n{fragmento}"
                         )
                         resp = generar_con_reintento(prompt)
@@ -693,11 +713,15 @@ elif opcion == "🎯 Test per Temes":
                     t_total = round(time.time() - t_inicio, 1)
 
                     if test_acumulado:
-                        st.session_state[f"test_{tema_sel}"] = "\n\n".join(test_acumulado)
+                        st.session_state[f"test_{tema_sel}"] = normalizar_numeracion_test(
+                            "\n\n".join(test_acumulado)
+                        )
                         st.success(f"Test generat cobrint {len(trozos)} parts en {t_total} s.")
                 except Exception as e:
                     if test_acumulado:
-                        st.session_state[f"test_{tema_sel}"] = "\n\n".join(test_acumulado)
+                        st.session_state[f"test_{tema_sel}"] = normalizar_numeracion_test(
+                            "\n\n".join(test_acumulado)
+                        )
                         st.warning(f"S'ha generat un test parcial abans d'un error temporal del servidor: {e}")
                     else:
                         st.error(f"Error en generar el test: {e}")
