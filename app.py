@@ -520,11 +520,13 @@ elif opcion == "🎯 Test per Temes":
             "estatut", "generalitat", "conseller", "parlament de catalunya",
             "síndic de greuges", "sindic de greuges", "consell de garanties",
             "decret llei", "competències exclusives", "competencies exclusives",
+            "7 títols", "7 titols",
         ]
         pistas_constitucion = [
-            "constitució", "constitucion", "cortes generales", "corts generals",
-            "tribunal constitucional", "corona", "defensor del pueblo",
-            "inviolabilitat del domicili", "llibertat ideològica",
+            "constitució espanyola", "constitución española", "cortes generales",
+            "corts generals", "tribunal constitucional", "corona",
+            "defensor del pueblo", "inviolabilitat del domicili", "llibertat ideològica",
+            "10 títols", "10 titols",
         ]
 
         if "estatut" in tema_lower:
@@ -547,6 +549,35 @@ elif opcion == "🎯 Test per Temes":
         base = tema_por_defecto[:-4] if tema_por_defecto.lower().endswith(".pdf") else tema_por_defecto
         base = re.sub(r"[_]+", " ", base).strip(" -–")
         return base[:52].rstrip() + "..." if len(base) > 55 else base
+
+    def detectar_contradiccion_norma(tema_pregunta, enunciado, explicacion):
+        enun_l = enunciado.lower()
+        exp_l = explicacion.lower()
+        tema_l = (tema_pregunta or "").lower()
+
+        pregunta_ce = "constituci" in enun_l or "constitució espanyola" in tema_l
+        explicacio_estatut = (
+            "estatut" in exp_l
+            or re.search(r"\b7\s+t[íi]tols\b", exp_l) is not None
+        )
+        if pregunta_ce and explicacio_estatut and "constitució espanyola" not in exp_l:
+            return (
+                "Atenció: aquesta pregunta sembla barrejar dades de l'Estatut d'Autonomia "
+                "(7 títols + preliminar) amb una pregunta sobre la Constitució Espanyola (10 títols + preliminar)."
+            )
+
+        pregunta_estatut = "estatut" in enun_l or "estatut d'autonomia" in tema_l
+        explicacio_ce = (
+            "constitució espanyola" in exp_l
+            or re.search(r"\b10\s+t[íi]tols\b", exp_l) is not None
+        )
+        if pregunta_estatut and explicacio_ce and "estatut" not in exp_l:
+            return (
+                "Atenció: aquesta pregunta sembla barrejar dades de la Constitució Espanyola "
+                "(10 títols + preliminar) amb una pregunta sobre l'Estatut d'Autonomia (7 títols + preliminar)."
+            )
+
+        return ""
 
     def extraer_enunciados_para_evitar_repeticion(texto_test):
         enunciados = []
@@ -635,6 +666,11 @@ elif opcion == "🎯 Test per Temes":
                 opciones,
                 tema_por_defecto=tema_por_defecto,
             )
+            aviso_contradiccion = detectar_contradiccion_norma(
+                tema_pregunta,
+                enunciado_limpio,
+                explicacion,
+            )
 
             preguntas_parseadas.append({
                 "num": idx,
@@ -643,6 +679,7 @@ elif opcion == "🎯 Test per Temes":
                 "opciones": opciones,
                 "correcta": correcta,
                 "explicacion": explicacion,
+                "aviso_contradiccion": aviso_contradiccion,
             })
 
         aciertos = 0
@@ -651,6 +688,8 @@ elif opcion == "🎯 Test per Temes":
         for p in preguntas_parseadas:
             etiqueta_tema = f"`[{p['tema']}]` " if p["tema"] else ""
             st.markdown(f"### {p['num']}. {etiqueta_tema}{p['enunciado']}")
+            if p["aviso_contradiccion"]:
+                st.warning(p["aviso_contradiccion"])
             if p["opciones"]:
                 eleccion = st.radio(
                     "Tria una opció:",
@@ -662,16 +701,15 @@ elif opcion == "🎯 Test per Temes":
                 if eleccion is not None:
                     respondidas += 1
                     letra_elegida = eleccion[0].upper()
-                    marca_tema = f" ({p['tema']})" if p["tema"] else ""
                     if p["correcta"]:
                         if letra_elegida == p["correcta"]:
                             aciertos += 1
-                            msg_ok = f"Correcte ({p['correcta']}){marca_tema}."
+                            msg_ok = f"Correcte ({p['correcta']})."
                             if p["explicacion"]:
                                 msg_ok += f" {p['explicacion']}"
                             st.success(msg_ok)
                         else:
-                            msg_ko = f"Incorrecte. La resposta correcta és la **{p['correcta']}**{marca_tema}."
+                            msg_ko = f"Incorrecte. La resposta correcta és la **{p['correcta']}**."
                             if p["explicacion"]:
                                 msg_ko += f" {p['explicacion']}"
                             st.error(msg_ko)
@@ -784,8 +822,8 @@ elif opcion == "🎯 Test per Temes":
                             f"Basat ESTRICTAMENT i ÚNICAMENT en el fragment del document '{tema_sel}' que tens a sota, "
                             f"genera exactament {n_q} preguntes tipus test en català, numerades a partir de la pregunta {contador_preg}. "
                             f"REGLES OBLIGATÒRIES PER EVITAR CONFUSIONS ENTRE NORMES:\n"
-                            f"1) Cada pregunta ha de tractar d'una SOLA norma o bloc concret del fragment (per exemple, Constitució Espanyola o Estatut d'Autonomia), mai barregis regles d'una amb l'altra.\n"
-                            f"2) La línia 'Tema:' ha d'indicar EXACTAMENT la norma o bloc d'on surt la resposta i l'explicació, i ha de coincidir amb l'enunciat i la justificació.\n"
+                            f"1) Recorda que la Constitució Espanyola té 10 títols més el Títol Preliminar, i l'Estatut d'Autonomia de Catalunya té 7 títols més el Títol Preliminar. Mai barregis dades d'una norma dins d'una pregunta o explicació de l'altra.\n"
+                            f"2) La línia 'Resposta correcta:' ha d'indicar la lletra d'una opció que sigui REALMENT certa segons el fragment i la norma indicada a 'Tema:'.\n"
                             f"3) Escriu cada pregunta i cada frase UNA SOLA VEGADA (mai repeteixis frases seguides).\n"
                             f"4) No escriguis cap introducció ni comentari inicial.\n"
                             f"{evitar_texto}"
@@ -798,7 +836,7 @@ elif opcion == "🎯 Test per Temes":
                             f"D) [opció D]\n"
                             f"E) [opció E]\n"
                             f"Resposta correcta: [només la lletra A, B, C, D o E]\n"
-                            f"Explicació: [justificació breu basada en el mateix text i norma indicats a 'Tema:']\n\n"
+                            f"Explicació: [justificació breu i coherent amb la norma i el fragment]\n\n"
                             f"Fragment:\n{fragmento}"
                         )
                         resp = generar_con_reintento(prompt)
