@@ -471,22 +471,82 @@ elif opcion == "🎯 Test per Temes":
                 trozos.append((i + 1, fragmento))
         return trozos
 
+    def _clave_normalizada(txt):
+        return re.sub(r"[^a-zàèéíòóúüçñ0-9]+", "", txt.lower())
+
     def deduplicar_oraciones(texto):
         texto = re.sub(r"\s+", " ", texto).strip()
         if not texto:
             return ""
-        partes = re.split(r"(?<=[?.!])\s+", texto)
+
+        texto = re.sub(
+            r"\b(.{12,180}?[:?.!])\s*(?:\1\s*)+",
+            r"\1 ",
+            texto,
+            flags=re.IGNORECASE,
+        ).strip()
+
+        segmentos = re.findall(r"[^:?.!]+[:?.!]?", texto)
         resultado = []
         vistas = set()
-        for parte in partes:
-            limpia = parte.strip()
+
+        for seg in segmentos:
+            limpia = seg.strip()
             if not limpia:
                 continue
-            clave = re.sub(r"\W+", "", limpia.lower())
-            if clave and clave not in vistas:
-                vistas.add(clave)
-                resultado.append(limpia)
-        return " ".join(resultado) if resultado else texto
+            clave = _clave_normalizada(limpia)
+            if not clave or clave in vistas:
+                continue
+            if resultado and (
+                _clave_normalizada(resultado[-1]) in clave
+                or clave in _clave_normalizada(resultado[-1])
+            ):
+                if len(limpia) > len(resultado[-1]):
+                    resultado[-1] = limpia
+                continue
+            vistas.add(clave)
+            resultado.append(limpia)
+
+        unido = " ".join(resultado)
+        unido = re.sub(r"\s+([:?.!])", r"\1", unido)
+        return unido.strip()
+
+    def resolver_tema_coherente(tema_ia, enunciado, explicacion, opciones, tema_por_defecto=""):
+        texto_analisis = " ".join([enunciado, explicacion] + opciones).lower()
+        tema_limpio = deduplicar_oraciones(tema_ia or "")
+        tema_lower = tema_limpio.lower()
+
+        pistas_estatut = [
+            "estatut", "generalitat", "conseller", "parlament de catalunya",
+            "síndic de greuges", "sindic de greuges", "consell de garanties",
+            "decret llei", "competències exclusives", "competencies exclusives",
+        ]
+        pistas_constitucion = [
+            "constitució", "constitucion", "cortes generales", "corts generals",
+            "tribunal constitucional", "corona", "defensor del pueblo",
+            "inviolabilitat del domicili", "llibertat ideològica",
+        ]
+
+        if "estatut" in tema_lower:
+            return "Estatut d'Autonomia"
+        if "constituci" in tema_lower:
+            return "Constitució Espanyola"
+
+        score_estatut = sum(1 for p in pistas_estatut if p in texto_analisis)
+        score_const = sum(1 for p in pistas_constitucion if p in texto_analisis)
+
+        if score_estatut > score_const and score_estatut >= 1:
+            return "Estatut d'Autonomia"
+        if score_const > score_estatut and score_const >= 1:
+            return "Constitució Espanyola"
+
+        if tema_limpio and not tema_limpio.lower().endswith(".pdf"):
+            limpio = re.sub(r"[_]+", " ", tema_limpio).strip(" -–")
+            return limpio[:52].rstrip() + "..." if len(limpio) > 55 else limpio
+
+        base = tema_por_defecto[:-4] if tema_por_defecto.lower().endswith(".pdf") else tema_por_defecto
+        base = re.sub(r"[_]+", " ", base).strip(" -–")
+        return base[:52].rstrip() + "..." if len(base) > 55 else base
 
     def extraer_enunciados_para_evitar_repeticion(texto_test):
         enunciados = []
@@ -532,7 +592,7 @@ elif opcion == "🎯 Test per Temes":
                 r"(?im)^Tema\s*:\s*(.+)$",
                 texto_completo_preg,
             )
-            tema_pregunta = deduplicar_oraciones(tema_match.group(1)) if tema_match else tema_por_defecto
+            tema_ia = tema_match.group(1) if tema_match else ""
 
             resp_match = re.search(
                 r"(?im)^Resposta\s+correcta\s*:\s*([A-E])\b.*$",
@@ -568,6 +628,14 @@ elif opcion == "🎯 Test per Temes":
                 elif opciones:
                     opciones[-1] = deduplicar_oraciones(opciones[-1] + " " + l)
 
+            tema_pregunta = resolver_tema_coherente(
+                tema_ia,
+                enunciado_limpio,
+                explicacion,
+                opciones,
+                tema_por_defecto=tema_por_defecto,
+            )
+
             preguntas_parseadas.append({
                 "num": idx,
                 "tema": tema_pregunta,
@@ -594,15 +662,16 @@ elif opcion == "🎯 Test per Temes":
                 if eleccion is not None:
                     respondidas += 1
                     letra_elegida = eleccion[0].upper()
+                    marca_tema = f" ({p['tema']})" if p["tema"] else ""
                     if p["correcta"]:
                         if letra_elegida == p["correcta"]:
                             aciertos += 1
-                            msg_ok = f"Correcte ({p['correcta']})."
+                            msg_ok = f"Correcte ({p['correcta']}){marca_tema}."
                             if p["explicacion"]:
                                 msg_ok += f" {p['explicacion']}"
                             st.success(msg_ok)
                         else:
-                            msg_ko = f"Incorrecte. La resposta correcta és la **{p['correcta']}**."
+                            msg_ko = f"Incorrecte. La resposta correcta és la **{p['correcta']}**{marca_tema}."
                             if p["explicacion"]:
                                 msg_ko += f" {p['explicacion']}"
                             st.error(msg_ko)
@@ -714,22 +783,22 @@ elif opcion == "🎯 Test per Temes":
                         prompt = (
                             f"Basat ESTRICTAMENT i ÚNICAMENT en el fragment del document '{tema_sel}' que tens a sota, "
                             f"genera exactament {n_q} preguntes tipus test en català, numerades a partir de la pregunta {contador_preg}. "
-                            f"REGLES OBLIGATÒRIES:\n"
-                            f"1) Escriu cada pregunta i cada frase UNA SOLA VEGADA (mai repeteixis la mateixa frase seguida ni dupliquis l'enunciat).\n"
-                            f"2) Especifica a cada pregunta de quina norma, bloc o apartat tracta exactament a la línia 'Tema:' (per exemple: Constitució Espanyola, Estatut d'Autonomia, Prevenció d'Incendis, etc., sense barrejar normes).\n"
-                            f"3) No barregis dades ni normes d'altres textos que no apareguin al fragment.\n"
+                            f"REGLES OBLIGATÒRIES PER EVITAR CONFUSIONS ENTRE NORMES:\n"
+                            f"1) Cada pregunta ha de tractar d'una SOLA norma o bloc concret del fragment (per exemple, Constitució Espanyola o Estatut d'Autonomia), mai barregis regles d'una amb l'altra.\n"
+                            f"2) La línia 'Tema:' ha d'indicar EXACTAMENT la norma o bloc d'on surt la resposta i l'explicació, i ha de coincidir amb l'enunciat i la justificació.\n"
+                            f"3) Escriu cada pregunta i cada frase UNA SOLA VEGADA (mai repeteixis frases seguides).\n"
                             f"4) No escriguis cap introducció ni comentari inicial.\n"
                             f"{evitar_texto}"
                             f"Per a cada pregunta, segueix EXACTAMENT aquest format:\n"
-                            f"Pregunta X: [enunciat net, sense frases repetides]\n"
-                            f"Tema: [norma o bloc concret del fragment]\n"
+                            f"Pregunta X: [enunciat net, indicant clarament de quina norma o apartat tracta]\n"
+                            f"Tema: [Constitució Espanyola / Estatut d'Autonomia / bloc concret]\n"
                             f"A) [opció A]\n"
                             f"B) [opció B]\n"
                             f"C) [opció C]\n"
                             f"D) [opció D]\n"
                             f"E) [opció E]\n"
                             f"Resposta correcta: [només la lletra A, B, C, D o E]\n"
-                            f"Explicació: [justificació breu basada literalment en el fragment]\n\n"
+                            f"Explicació: [justificació breu basada en el mateix text i norma indicats a 'Tema:']\n\n"
                             f"Fragment:\n{fragmento}"
                         )
                         resp = generar_con_reintento(prompt)
